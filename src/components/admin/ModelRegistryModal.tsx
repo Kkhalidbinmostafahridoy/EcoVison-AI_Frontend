@@ -16,29 +16,29 @@ interface ModelVersion {
 
 const MODEL_VERSIONS: ModelVersion[] = [
   {
-    version: "production-v1",
+    version: "inference-config-v1",
     status: "ACTIVE",
     checkpoint: "mobilenet_v3_large/best.pt + densenet121 + resnet50",
-    accuracy: "98.7%",
+    accuracy: "98.72% (N=624)",
     f1: "0.987",
-    latency: "23-160 ms",
+    latency: "23–160 ms",
     created: "2026-08-15",
   },
   {
-    version: "production-v2-rc",
+    version: "inference-config-v2-rc",
     status: "INACTIVE",
     checkpoint: "mobilenet_v3_large_v2/best.pt",
-    accuracy: "96.4%",
-    f1: "0.961",
+    accuracy: "Not evaluated",
+    f1: "N/A",
     latency: "~23 ms",
     created: "2026-08-28",
   },
   {
-    version: "production-v0-legacy",
+    version: "inference-config-v0-legacy",
     status: "ROLLED_BACK",
     checkpoint: "resnet50_only/legacy.pt",
-    accuracy: "98.6%",
-    f1: "0.986",
+    accuracy: "98.56% (N=624)",
+    f1: "0.980",
     latency: "~74 ms",
     created: "2026-07-01",
   },
@@ -46,7 +46,7 @@ const MODEL_VERSIONS: ModelVersion[] = [
 
 export function ModelRegistryModal() {
   const [selectedVersion, setSelectedVersion] = useState<ModelVersion | null>(null);
-  const [activeVersion, setActiveVersion] = useState<string>("production-v1");
+  const [activeVersion, setActiveVersion] = useState<string>("inference-config-v1");
   const [showConfirm, setShowConfirm] = useState(false);
 
   function handleActivate(ver: ModelVersion) {
@@ -67,9 +67,10 @@ export function ModelRegistryModal() {
       <CardHeader>
         <CardTitle className="text-sm font-semibold text-purple-400 flex items-center gap-2">
           <Boxes className="h-4 w-4" /> Model Registry & Deployment Pipeline
+          <Badge variant="warning">Demo — not connected to backend</Badge>
         </CardTitle>
         <CardDescription>
-          Manage production model checkpoints, active model versions, and rollback targets.
+          UI prototype only — activate/rollback does not change backend checkpoints or /predict traffic.
         </CardDescription>
       </CardHeader>
 
@@ -127,7 +128,8 @@ export function ModelRegistryModal() {
               <AlertTriangle className="h-6 w-6" /> Activate Model Version?
             </div>
             <p className="text-xs text-slate-300">
-              Are you sure you want to activate <strong className="text-slate-100">{selectedVersion.version}</strong>? This will re-route production inference traffic to this checkpoint.
+              Are you sure you want to activate <strong className="text-slate-100">{selectedVersion.version}</strong>?
+              This only updates the on-screen badge. Production inference stays on the currently loaded checkpoints until a real deploy API exists.
             </p>
             <div className="flex justify-end gap-2 pt-2">
               <Button variant="ghost" size="sm" onClick={() => setShowConfirm(false)}>

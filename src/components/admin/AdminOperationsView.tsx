@@ -1,10 +1,10 @@
 import React, { useEffect, useState } from "react";
-import { getAdminStats } from "@/api/client";
+import { checkHealth, getAdminStats, getAnalyticsStats, resetTelemetry } from "@/api/client";
 import { Card, CardHeader, CardTitle, CardDescription } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
 import { Badge } from "@/components/ui/Badge";
 import { AdminStats } from "@/types/prediction";
-import { ShieldCheck, Activity, Server, Database, Zap, RefreshCw, Download, CheckCircle2 } from "lucide-react";
+import { ShieldCheck, Activity, Server, Database, Zap, RefreshCw, Download, CheckCircle2, LockKeyhole } from "lucide-react";
 
 const CLASS_COLORS: Record<string, string> = {
   Cardboard: "#f59e0b",
@@ -14,27 +14,58 @@ const CLASS_COLORS: Record<string, string> = {
   Plastic:   "#22c55e",
 };
 
-export function AdminOperationsView() {
+interface AdminOperationsViewProps {
+  readOnly?: boolean;
+}
+
+export function AdminOperationsView({ readOnly = false }: AdminOperationsViewProps) {
   const [stats, setStats] = useState<AdminStats | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [accessNotice, setAccessNotice] = useState<string | null>(null);
+  const [dashboardReadOnly, setDashboardReadOnly] = useState(readOnly);
+  const [health, setHealth] = useState<any>(null);
   const [isRefreshing, setIsRefreshing] = useState(false);
+  const [isResetting, setIsResetting] = useState(false);
 
-  function loadStats() {
+  async function loadStats() {
     setIsRefreshing(true);
-    getAdminStats()
-      .then((data: any) => {
+    setError(null);
+    try {
+      const data = dashboardReadOnly ? await getAnalyticsStats() : await getAdminStats();
+      setStats(data);
+      setAccessNotice(dashboardReadOnly && !readOnly ? "Session is not authenticated. Showing real read-only telemetry; sign in as admin for export and reset controls." : null);
+    } catch (e: any) {
+      if (!readOnly && /admin login|required|unauthorized/i.test(e.message || "")) {
+        const data = await getAnalyticsStats();
         setStats(data);
-        setIsRefreshing(false);
-      })
-      .catch((e: any) => {
-        setError(e.message);
-        setIsRefreshing(false);
-      });
+        setDashboardReadOnly(true);
+        setAccessNotice("Admin session is unavailable. Showing real read-only telemetry; sign in as admin to enable protected controls.");
+      } else {
+        setError(e.message || "Failed to load telemetry.");
+      }
+    } finally {
+      setIsRefreshing(false);
+    }
+    checkHealth().then(setHealth).catch(() => setHealth(null));
   }
 
   useEffect(() => {
     loadStats();
   }, []);
+
+  async function handleResetTelemetry() {
+    if (!window.confirm("Clear all prediction telemetry from the database?")) return;
+    setIsResetting(true);
+    setError(null);
+    try {
+      await resetTelemetry();
+      loadStats();
+    } catch (e: any) {
+      setError(e.message);
+    } finally {
+      setIsResetting(false);
+    }
+  }
 
   function handleExportJSON() {
     if (!stats) return;
@@ -83,11 +114,23 @@ export function AdminOperationsView() {
           <Button variant="secondary" size="sm" onClick={loadStats} isLoading={isRefreshing}>
             <RefreshCw className="h-3.5 w-3.5" /> Refresh
           </Button>
-          <Button variant="outline" size="sm" onClick={handleExportJSON}>
-            <Download className="h-3.5 w-3.5" /> Export JSON
-          </Button>
+          {!dashboardReadOnly && <>
+            <Button variant="outline" size="sm" onClick={handleExportJSON}>
+              <Download className="h-3.5 w-3.5" /> Export JSON
+            </Button>
+            <Button variant="destructive" size="sm" onClick={handleResetTelemetry} isLoading={isResetting}>
+              Reset telemetry
+            </Button>
+          </>}
         </div>
       </div>
+
+      {accessNotice && (
+        <div className="flex items-start gap-2 rounded-xl border border-amber-500/25 bg-amber-500/5 p-3 text-xs text-amber-200">
+          <LockKeyhole className="h-4 w-4 mt-0.5 flex-shrink-0" />
+          <span>{accessNotice}</span>
+        </div>
+      )}
 
       {/* Services Health Grid */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
@@ -97,8 +140,8 @@ export function AdminOperationsView() {
           </div>
           <div>
             <div className="text-[11px] text-slate-400 font-semibold">FastAPI Backend</div>
-            <div className="text-xs font-bold text-eco-400 flex items-center gap-1">
-              <CheckCircle2 className="h-3 w-3" /> Operational
+            <div className={`text-xs font-bold flex items-center gap-1 ${health?.status === "healthy" ? "text-eco-400" : "text-amber-400"}`}>
+              <CheckCircle2 className="h-3 w-3" /> {health?.status === "healthy" ? "Healthy" : health?.status || "Health unavailable"}
             </div>
           </div>
         </Card>
@@ -109,8 +152,8 @@ export function AdminOperationsView() {
           </div>
           <div>
             <div className="text-[11px] text-slate-400 font-semibold">PyTorch ML Inference</div>
-            <div className="text-xs font-bold text-eco-400 flex items-center gap-1">
-              <CheckCircle2 className="h-3 w-3" /> Ready
+            <div className={`text-xs font-bold flex items-center gap-1 ${health?.models_loaded ? "text-eco-400" : "text-amber-400"}`}>
+              <CheckCircle2 className="h-3 w-3" /> {health?.models_loaded ? "Weighted models loaded" : "Model state unavailable"}
             </div>
           </div>
         </Card>
@@ -121,8 +164,8 @@ export function AdminOperationsView() {
           </div>
           <div>
             <div className="text-[11px] text-slate-400 font-semibold">PostgreSQL (wastelens)</div>
-            <div className="text-xs font-bold text-eco-400 flex items-center gap-1">
-              <CheckCircle2 className="h-3 w-3" /> Prisma Connected
+            <div className={`text-xs font-bold flex items-center gap-1 ${health?.database_connected ? "text-eco-400" : "text-amber-400"}`}>
+              <CheckCircle2 className="h-3 w-3" /> {health?.database_connected ? "Prisma connected" : "Connection unavailable"}
             </div>
           </div>
         </Card>
@@ -133,18 +176,32 @@ export function AdminOperationsView() {
           </div>
           <div>
             <div className="text-[11px] text-slate-400 font-semibold">pHash Cache</div>
-            <div className="text-xs font-bold text-eco-400 flex items-center gap-1">
-              <CheckCircle2 className="h-3 w-3" /> Active
+            <div className="text-xs font-bold text-slate-400 flex items-center gap-1">
+              <Activity className="h-3 w-3" /> Local cache; no external probe
             </div>
           </div>
         </Card>
       </div>
 
+      <Card glow className="border-sky-500/20 bg-gradient-to-br from-sky-950/25 to-slate-900/90">
+        <CardHeader>
+          <CardTitle className="text-sm font-semibold text-slate-100">Runtime Trust Panel</CardTitle>
+          <CardDescription>Live backend contract, model readiness, and telemetry accounting — no synthetic operational values.</CardDescription>
+        </CardHeader>
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+          <div className="rounded-lg border border-slate-800 bg-slate-950/70 p-3"><div className="text-slate-500">Audit contract</div><div className="mt-1 font-mono text-sky-300">{health?.audit_contract_version || "Unavailable"}</div></div>
+          <div className="rounded-lg border border-slate-800 bg-slate-950/70 p-3"><div className="text-slate-500">Loaded checkpoints</div><div className="mt-1 font-semibold text-slate-100">{health?.weighted_checkpoints?.length ?? "N/A"}</div></div>
+          <div className="rounded-lg border border-slate-800 bg-slate-950/70 p-3"><div className="text-slate-500">Fresh SLA samples</div><div className="mt-1 font-semibold text-slate-100">{stats.sla_eligible_samples ?? "N/A"}</div></div>
+          <div className="rounded-lg border border-slate-800 bg-slate-950/70 p-3"><div className="text-slate-500">Excluded records</div><div className="mt-1 font-semibold text-slate-100">{(stats.excluded_legacy_records ?? 0) + (stats.cached_predictions_excluded_from_sla ?? 0)}</div></div>
+        </div>
+      </Card>
+
       {/* KPI Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <Card className="bg-slate-900 border-slate-800 p-4">
-          <div className="text-xs font-semibold text-slate-400 uppercase">Total Predictions</div>
+          <div className="text-xs font-semibold text-slate-400 uppercase">Audit-eligible predictions</div>
           <div className="text-2xl font-bold text-slate-100 mt-1">{stats.total_predictions}</div>
+          <div className="text-[10px] text-slate-500 mt-1">of {stats.persisted_records_total ?? stats.total_predictions} persisted records</div>
         </Card>
 
         <Card className="bg-slate-900 border-slate-800 p-4">

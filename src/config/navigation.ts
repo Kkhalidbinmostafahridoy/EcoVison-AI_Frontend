@@ -34,7 +34,7 @@ export const NAVIGATION_CONFIG: NavSection[] = [
       { id: "overview", label: "Overview", href: "/dashboard", icon: LayoutDashboard },
       { id: "predict", label: "Predict / Scan", href: "/predict", icon: ScanLine, badge: "AI" },
       { id: "history", label: "History", href: "/history", icon: History },
-      { id: "analytics", label: "Analytics", href: "/analytics", icon: BarChart3 },
+      { id: "analytics", label: "Analytics", href: "/analytics", icon: BarChart3, adminOnly: true },
       { id: "models", label: "Model Insights", href: "/models", icon: BrainCircuit },
     ],
   },

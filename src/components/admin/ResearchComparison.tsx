@@ -28,7 +28,7 @@ interface ResearchModelBenchmark {
 // Percentages computed as correct/1871 * 100.
 const TEST_SET_BENCHMARKS: ResearchModelBenchmark[] = [
   {
-    modelName: "Production Cascade System",
+    modelName: "Active Inference Configuration",
     shortName: "Cascade",
     type: "Production",
     role: "Full Cascade Architecture",
@@ -98,7 +98,7 @@ const TEST_SET_BENCHMARKS: ResearchModelBenchmark[] = [
 // Verified from Kaggle notebook output log L30751-L30754
 const PRIMARY_CLEAN_BENCHMARKS: ResearchModelBenchmark[] = [
   {
-    modelName: "Production Cascade System",
+    modelName: "Active Inference Configuration",
     shortName: "Cascade",
     type: "Production",
     role: "Full Cascade Architecture",
@@ -189,6 +189,9 @@ export function ResearchComparison() {
           <p className="text-sm text-slate-400 mt-1">
             Empirical benchmarking on primary leakage-free evaluation set (N=624: 582 BD + 42 INTL) and full raw test set (test_final.csv, N=1,871).
           </p>
+          <p className="text-xs text-slate-500 mt-1">
+            The 98.72% entry measures the complete Active Inference Configuration, not MobileNetV3-Large alone.
+          </p>
         </div>
         <div className="flex items-center gap-2 bg-slate-950 p-1.5 rounded-lg border border-slate-800">
           <Button
@@ -269,6 +272,27 @@ export function ResearchComparison() {
           </table>
         </div>
       </Card>
+
+      {/* Statistical Wording Note — Required for paper/defense integrity */}
+      <div className="flex flex-col gap-2 bg-amber-950/20 border border-amber-800/40 rounded-xl p-4 text-xs text-amber-200/80 space-y-2">
+        <div className="flex items-center gap-2 font-bold text-amber-300">
+          <Check className="h-4 w-4 text-amber-400" />
+          Mandatory Statistical Wording (Paper &amp; Defense)
+        </div>
+        <p>
+          <strong className="text-amber-200">Correct:</strong>{" "}
+          "ResNet50 achieved the highest point-estimate accuracy on the leakage-free evaluation set (N=624)."
+        </p>
+        <p>
+          <strong className="text-red-400">Incorrect:</strong>{" "}
+          "ResNet50 is statistically significantly superior." — McNemar test does not establish statistical significance between architectures at these sample sizes. 
+          The Active Inference Configuration is the preferred application configuration due to ensemble robustness and resource efficiency, not raw accuracy rank.
+        </p>
+        <p className="text-slate-400">
+          <strong>Checkpoint Provenance Note (ResNet50):</strong>{" "}
+          Checkpoint identity is verified at inference time through a stored SHA-256 hash. The original ResNet50 training-run provenance was not independently re-verified; its reported performance is therefore interpreted as an empirical result of the evaluated checkpoint rather than evidence of a fully reproducible pretrained source.
+        </p>
+      </div>
 
       {/* Radar Chart */}
       <Card className="bg-slate-900/90 border-slate-800">

@@ -8,7 +8,8 @@ interface AppLayoutProps {
   onSelectTab: (tabId: string) => void;
   isOperational?: boolean;
   isAdmin?: boolean;
-  onAdminToggle?: (isAdmin: boolean) => void;
+  onAdminChange?: (isAdmin: boolean) => void;
+  onSearch?: (query: string) => void;
 }
 
 export function AppLayout({
@@ -17,7 +18,8 @@ export function AppLayout({
   onSelectTab,
   isOperational = true,
   isAdmin = false,
-  onAdminToggle,
+  onAdminChange,
+  onSearch,
 }: AppLayoutProps) {
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
@@ -29,7 +31,8 @@ export function AppLayout({
         isOperational={isOperational}
         onMobileMenuToggle={() => setIsMobileMenuOpen(!isMobileMenuOpen)}
         isAdmin={isAdmin}
-        onAdminToggle={onAdminToggle}
+        onAdminChange={onAdminChange}
+        onSearch={onSearch}
       />
 
       {/* Main Container */}

@@ -81,9 +81,12 @@ export function GradCAMViewer({
             )}
           </div>
         ) : (
-          <div className="p-8 text-center text-xs text-slate-500 space-y-2">
+          <div className="p-8 text-center text-xs text-slate-400 space-y-2">
             <div className="text-2xl">🧠</div>
-            <div>No Grad-CAM explanation generated for this inference run.</div>
+            <div className="font-semibold text-slate-300">Quantitative Grad-CAM unavailable</div>
+            <div>
+              No heatmap was generated for this run. Metrics are omitted rather than replaced with placeholder numbers.
+            </div>
           </div>
         )}
       </div>
@@ -101,28 +104,36 @@ export function GradCAMViewer({
               <div className="text-slate-400 font-sans flex items-center gap-1">
                 <Target className="h-3 w-3 text-purple-400" /> Focus Region
               </div>
-              <div className="font-bold text-purple-300 uppercase tracking-wide mt-0.5">{xaiStats.region}</div>
+              <div className={`font-bold uppercase tracking-wide mt-0.5 ${xaiStats.region ? "text-purple-300" : "text-slate-500 italic"}`}>
+                {xaiStats.region ?? "N/A"}
+              </div>
             </div>
 
             <div className="p-2 bg-slate-900 rounded-lg border border-slate-800">
               <div className="text-slate-400 font-sans flex items-center gap-1">
                 <Sparkles className="h-3 w-3 text-eco-400" /> Frame Coverage
               </div>
-              <div className="font-bold text-eco-300 mt-0.5">{xaiStats.coverage_percent}%</div>
+              <div className={`font-bold mt-0.5 ${xaiStats.coverage_percent != null ? "text-eco-300" : "text-slate-500 italic"}`}>
+                {xaiStats.coverage_percent != null ? `${xaiStats.coverage_percent}%` : "N/A"}
+              </div>
             </div>
 
             <div className="p-2 bg-slate-900 rounded-lg border border-slate-800">
               <div className="text-slate-400 font-sans flex items-center gap-1">
                 <Layers className="h-3 w-3 text-amber-400" /> Raw Peak Mag
               </div>
-              <div className="font-bold text-amber-300 mt-0.5 font-mono">{xaiStats.raw_peak_activation}</div>
+              <div className={`font-bold mt-0.5 font-mono ${xaiStats.raw_peak_activation != null ? "text-amber-300" : "text-slate-500 italic"}`}>
+                {xaiStats.raw_peak_activation ?? "N/A"}
+              </div>
             </div>
 
             <div className="p-2 bg-slate-900 rounded-lg border border-slate-800">
               <div className="text-slate-400 font-sans flex items-center gap-1">
                 <ShieldCheck className="h-3 w-3 text-emerald-400" /> Faithfulness AUC
               </div>
-              <div className="font-bold text-emerald-300 mt-0.5 font-mono">{xaiStats.deletion_auc}</div>
+              <div className="font-bold text-emerald-300 mt-0.5 font-mono">
+                {xaiStats.deletion_auc == null ? "N/A" : Number(xaiStats.deletion_auc).toFixed(4)}
+              </div>
             </div>
           </div>
         )}

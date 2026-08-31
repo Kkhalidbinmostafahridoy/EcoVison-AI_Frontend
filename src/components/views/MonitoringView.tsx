@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from "react";
-import { getAdminStats } from "@/api/client";
+import { getAnalyticsStats, checkHealth } from "@/api/client";
 import { AdminStats } from "@/types/prediction";
 import { Card, CardHeader, CardTitle, CardDescription } from "@/components/ui/Card";
 import { Badge } from "@/components/ui/Badge";
@@ -69,14 +69,18 @@ export function MonitoringView() {
   const [stats, setStats] = useState<AdminStats | null>(null);
   const [isLive, setIsLive] = useState(true);
   const [lastUpdated, setLastUpdated] = useState(new Date());
+  const [health, setHealth] = useState<any>(null);
 
   const loadLiveStats = () => {
-    getAdminStats()
+    getAnalyticsStats()
       .then((data: any) => {
         setStats(data);
         setLastUpdated(new Date());
       })
       .catch((err) => console.error("Error fetching live telemetry:", err));
+    checkHealth()
+      .then((data) => setHealth(data))
+      .catch(() => setHealth({ status: "unavailable", database_connected: false }));
   };
 
   useEffect(() => {
@@ -89,8 +93,20 @@ export function MonitoringView() {
   const totalCount = stats?.total_predictions || 0;
   const p95Latency = stats?.p95_latency_ms || stats?.average_latency_ms || 0;
   const p50Latency = stats?.p50_latency_ms || 0;
+  const fastP50 = stats?.fastpath_p50_ms ?? 0;
+  const verifyP95 = stats?.verification_p95_ms ?? 0;
+  const fastN = stats?.fastpath_n ?? 0;
+  const verifyN = stats?.verification_n ?? 0;
+  const persistedCount = stats?.persisted_records_total ?? totalCount;
+  const legacyExcluded = stats?.excluded_legacy_records ?? 0;
+  const cachedExcluded = stats?.cached_predictions_excluded_from_sla ?? 0;
+  const slaSampleCount = stats?.sla_eligible_samples ?? 0;
+  const hasSlaSamples = slaSampleCount > 0;
   const triggerRatePct = stats?.cascade_trigger_rate ? (stats.cascade_trigger_rate * 100).toFixed(1) : "0.0";
   const avgConfPct = stats?.average_confidence ? Math.round(stats.average_confidence * 100) : 0;
+  const apiOk = health?.status === "healthy" || health?.status === "degraded";
+  const dbOk = Boolean(health?.database_connected);
+  const checkpointEntries = Object.entries(health?.checkpoints || {});
 
   // Real-time dynamic chart series derived from actual telemetry
   const chartData = [
@@ -109,7 +125,8 @@ export function MonitoringView() {
             MLOps & System Monitoring
           </h1>
           <p className="text-sm text-slate-400 mt-1">
-            Live telemetry stream synchronized directly from PostgreSQL (`wastelens`).
+          Live telemetry from PostgreSQL. Latency SLAs use <strong>pure model inference</strong> only
+          (Grad-CAM / DB / CDN excluded). Historical rows saved before this split may still mix E2E time.
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -128,40 +145,56 @@ export function MonitoringView() {
 
       <div className="flex items-center justify-between text-[11px] text-slate-500 font-mono">
         <span>Last updated: {lastUpdated.toLocaleTimeString()}</span>
-        <span className="text-eco-400">Sample size (n={totalCount} live predictions)</span>
+        <span className="text-eco-400">Audit-eligible predictions: n={totalCount} of {persistedCount} persisted</span>
       </div>
 
-      {/* SLA Status Banner */}
+      <p className="text-[11px] text-slate-500">
+        SLA sample accounting: {stats?.sla_eligible_samples ?? 0} fresh inference record(s) eligible; {cachedExcluded} cache hit(s) excluded from latency percentiles; {legacyExcluded} legacy record(s) excluded from live analytics.
+      </p>
+
+      {/* SLA Status Banner — live health + path-split pure inference */}
       <div className="flex flex-wrap gap-2">
         {[
-          { label: "API Health", value: "✓ Operational", ok: true },
-          { 
-            label: "FastPath Target (<200ms)", 
-            value: p50Latency < 200 ? "✓ Met on FastPath" : "⚠️ Exceeded", 
-            ok: p50Latency < 200 
+          {
+            label: "API Health",
+            value: health?.status === "healthy" ? "Operational" : health?.status === "degraded" ? "Degraded" : "Unreachable",
+            tone: health?.status === "healthy" ? "ok" : health?.status === "degraded" ? "warn" : "bad",
           },
-          { 
-            label: "Verification Target (<2000ms)", 
-            value: p95Latency < 2000 ? "✓ Met on Cascade" : "⚠️ Exceeded", 
-            ok: p95Latency < 2000 
+          {
+            label: "FastPath inference p50 (<200ms)",
+            value: fastN === 0 ? "n/a (no fast-path samples)" : fastP50 < 200 ? `Met (${fastP50} ms, n=${fastN})` : `Exceeded (${fastP50} ms, n=${fastN})`,
+            tone: fastN === 0 ? "warn" : fastP50 < 200 ? "ok" : "bad",
           },
-          { label: "PostgreSQL Database", value: "✓ Connected (Prisma)", ok: true },
+          {
+            label: "Verification inference p95 (<2000ms)",
+            value: verifyN === 0 ? "n/a (no verification samples)" : verifyP95 < 2000 ? `Met (${verifyP95} ms, n=${verifyN})` : `Exceeded (${verifyP95} ms, n=${verifyN})`,
+            tone: verifyN === 0 ? "warn" : verifyP95 < 2000 ? "ok" : "bad",
+          },
+          {
+            label: "PostgreSQL Database",
+            value: dbOk ? "Connected (Prisma ping)" : "Disconnected",
+            tone: dbOk ? "ok" : "bad",
+          },
         ].map((sla) => (
           <div
             key={sla.label}
             className={`flex items-center gap-2 px-3 py-1.5 rounded-lg border text-xs ${
-              sla.ok 
-                ? "bg-eco-500/5 border-eco-500/20" 
+              sla.tone === "ok"
+                ? "bg-eco-500/5 border-eco-500/20"
+                : sla.tone === "warn"
+                ? "bg-amber-500/10 border-amber-500/30"
                 : "bg-red-500/10 border-red-500/30"
             }`}
           >
-            {sla.ok ? (
+            {sla.tone === "ok" ? (
               <CheckCircle2 className="h-3.5 w-3.5 text-eco-400 flex-shrink-0" />
             ) : (
-              <ShieldAlert className="h-3.5 w-3.5 text-red-400 flex-shrink-0" />
+              <ShieldAlert className={`h-3.5 w-3.5 flex-shrink-0 ${sla.tone === "warn" ? "text-amber-400" : "text-red-400"}`} />
             )}
             <span className="text-slate-400">{sla.label}:</span>
-            <span className={`font-semibold ${sla.ok ? "text-eco-300" : "text-red-300"}`}>{sla.value}</span>
+            <span className={`font-semibold ${
+              sla.tone === "ok" ? "text-eco-300" : sla.tone === "warn" ? "text-amber-300" : "text-red-300"
+            }`}>{sla.value}</span>
           </div>
         ))}
       </div>
@@ -170,16 +203,16 @@ export function MonitoringView() {
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
         <KpiCard
           label="Inference Latency p95"
-          value={`${p95Latency} ms`}
-          sublabel={`Median p50: ${p50Latency} ms`}
+          value={hasSlaSamples ? `${p95Latency} ms` : "N/A"}
+          sublabel={hasSlaSamples ? `Median p50: ${p50Latency} ms (pure inference)` : "No fresh inference samples"}
           icon={<Zap className="h-4 w-4" />}
           accent="text-eco-400"
           trend="stable"
         />
         <KpiCard
           label="Mean Avg Latency"
-          value={`${stats?.average_latency_ms || 0} ms`}
-          sublabel={`Across n=${totalCount} predictions`}
+          value={hasSlaSamples ? `${stats?.average_latency_ms || 0} ms` : "N/A"}
+          sublabel={hasSlaSamples ? `Pure inference across n=${slaSampleCount}` : "No fresh inference samples"}
           icon={<Server className="h-4 w-4" />}
           accent="text-blue-400"
           trend="stable"
@@ -211,7 +244,7 @@ export function MonitoringView() {
                 Inference Latency Distribution (p50 / Mean / p95)
               </CardTitle>
               <CardDescription>
-                Empirical latency benchmarks calculated dynamically from live PostgreSQL database records.
+                Pure-inference percentiles from fresh, audit-eligible telemetry; cache hits are excluded.
               </CardDescription>
             </div>
             <Badge variant="success">Live Database Stream</Badge>
@@ -219,7 +252,7 @@ export function MonitoringView() {
         </CardHeader>
 
         <div className="h-72 w-full mt-2">
-          <ResponsiveContainer width="100%" height="100%">
+          {hasSlaSamples ? <ResponsiveContainer width="100%" height="100%">
             <AreaChart data={chartData} margin={{ top: 10, right: 24, left: 0, bottom: 0 }}>
               <defs>
                 <linearGradient id="latGrad" x1="0" y1="0" x2="0" y2="1">
@@ -245,7 +278,11 @@ export function MonitoringView() {
                 activeDot={{ r: 6 }}
               />
             </AreaChart>
-          </ResponsiveContainer>
+          </ResponsiveContainer> : (
+            <div className="h-full flex items-center justify-center text-center text-sm text-slate-500 px-8">
+              No fresh, non-cached inference samples are eligible for an SLA latency chart.
+            </div>
+          )}
         </div>
       </Card>
 
@@ -257,26 +294,35 @@ export function MonitoringView() {
             Cascade Pipeline — Runtime Architecture Status
           </CardTitle>
         </CardHeader>
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-          {[
-            { name: "MobileNetV3-Large", role: "Fast Path Primary (Confidence >= 90%)", latency: "FastPath ~23 ms", status: "ACTIVE (Warm Memory)" },
-            { name: "DenseNet121",       role: "Parallel Ensemble (Confidence < 90%)",  latency: "Cascade ~60 ms", status: "ACTIVE (Warm Memory)" },
-            { name: "ResNet50",          role: "Parallel Ensemble (Confidence < 90%)",  latency: "Cascade ~70 ms", status: "ACTIVE (Warm Memory)" },
-          ].map((model) => (
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+          {(checkpointEntries.length > 0
+            ? checkpointEntries.map(([name, meta]: [string, any]) => ({
+                name,
+                role: meta.role === "research_only" ? "Research comparator (not in cascade)" : meta.role?.replaceAll("_", " "),
+              status: meta.weighted ? "Weighted checkpoint loaded" : meta.is_loaded ? "Architecture only (dummy weights)" : "Not loaded",
+              ok: Boolean(meta.weighted && meta.is_loaded),
+              }))
+            : [
+                { name: "MobileNetV3-Large", role: "Active Inference fast path", status: "Health data unavailable", ok: false },
+                { name: "DenseNet121", role: "Active Inference verification", status: "Health data unavailable", ok: false },
+                { name: "ResNet50", role: "Active Inference verification", status: "Health data unavailable", ok: false },
+              ]
+          ).map((model) => (
             <div
               key={model.name}
               className="p-3 bg-slate-950 rounded-lg border border-slate-800 space-y-1.5"
             >
               <div className="flex items-center justify-between">
                 <span className="text-xs font-bold text-slate-100">{model.name}</span>
-                <span className="text-[10px] font-bold px-2 py-0.5 rounded-full border bg-eco-500/10 text-eco-400 border-eco-500/30">
+                <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${
+                  model.ok
+                    ? "bg-eco-500/10 text-eco-400 border-eco-500/30"
+                    : "bg-amber-500/10 text-amber-400 border-amber-500/30"
+                }`}>
                   {model.status}
                 </span>
               </div>
               <div className="text-[11px] text-slate-500">{model.role}</div>
-              <div className="text-[11px] font-mono text-slate-300">
-                ⚡ Runtime: <span className="text-eco-400 font-semibold">{model.latency}</span>
-              </div>
             </div>
           ))}
         </div>

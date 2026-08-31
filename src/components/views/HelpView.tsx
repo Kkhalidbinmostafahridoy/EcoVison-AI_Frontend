@@ -34,7 +34,7 @@ const FAQ_ITEMS: AccordionItem[] = [
     id: "faq-4",
     question: "What is Active Learning and why is consent required?",
     answer:
-      "Active Learning uses low-confidence prediction samples to improve future model versions. User images are only stored for retraining if explicit consent is granted during upload. The system shows these consented samples to annotators in the Human-in-the-Loop review queue.",
+      "Active Learning is the research process of using low-confidence samples to improve later model versions. In this web app, upload consent currently controls Cloudinary storage. The Human-in-the-Loop review page is a static UI demo and is not yet wired to a retraining dataset.",
   },
 ];
 

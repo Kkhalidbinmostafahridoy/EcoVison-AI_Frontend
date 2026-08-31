@@ -48,7 +48,7 @@ export function RecyclingGuidance({ recommendation, predictedClass }: RecyclingG
         {/* Eco Tip */}
         <div className="flex items-center gap-2 text-[11px] text-slate-400 pt-1">
           <Lightbulb className="h-3.5 w-3.5 text-amber-400 flex-shrink-0" />
-          <span>Proper source separation increases overall recycling efficiency by up to 85%.</span>
+          <span>Clean, separated materials are generally easier for local recycling systems to process.</span>
         </div>
       </div>
     </Card>

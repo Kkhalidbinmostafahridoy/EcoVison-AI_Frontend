@@ -84,10 +84,11 @@ export function ActiveLearningView() {
             Active Learning — Human-in-the-Loop Review
           </h1>
           <p className="text-sm text-slate-400 mt-1">
-            Review consented low-confidence prediction candidates to build the next model retraining dataset.
+            Review queue is a static UI demo. Confirm/Reject is not persisted and is not loaded from consented predictions.
           </p>
         </div>
         <div className="flex items-center gap-2">
+          <Badge variant="warning">Demo — not connected to backend</Badge>
           <Badge variant="warning">{candidates.length} Pending</Badge>
           <Button variant="secondary" size="sm" onClick={() => setCandidates(INITIAL_CANDIDATES)}>
             <RotateCcw className="h-3.5 w-3.5" /> Reset
@@ -120,7 +121,7 @@ export function ActiveLearningView() {
             <Brain className="h-3.5 w-3.5" /> Consent Status
           </div>
           <div className="text-xs font-semibold text-eco-300 mt-2 flex items-center gap-1">
-            <CheckCircle2 className="h-3.5 w-3.5 text-eco-400" /> Consented Only
+            <CheckCircle2 className="h-3.5 w-3.5 text-eco-400" /> Illustrative consent label — no retraining queue
           </div>
         </Card>
       </div>
@@ -133,7 +134,7 @@ export function ActiveLearningView() {
             : "bg-red-500/10 border-red-500/30 text-red-400"
         }`}>
           {lastAction.action === "confirm" ? <CheckCircle2 className="h-4 w-4" /> : <XCircle className="h-4 w-4" />}
-          Sample {lastAction.id} — {lastAction.action === "confirm" ? "added to retraining dataset ✓" : "rejected and discarded ✗"}
+          Sample {lastAction.id} — {lastAction.action === "confirm" ? "marked confirmed in this demo session only" : "removed from this demo session only"}
         </div>
       )}
 
@@ -222,8 +223,8 @@ export function ActiveLearningView() {
           <div className="text-5xl">🎉</div>
           <h3 className="text-lg font-bold text-slate-100">All Samples Reviewed</h3>
           <p className="text-sm text-slate-400 max-w-sm mx-auto">
-            No consented low-confidence predictions require human review at this time. 
-            <span className="text-eco-400 font-semibold"> {reviewedCount} samples</span> added to retraining queue.
+            No static demo samples remain in this browser session. 
+            <span className="text-eco-400 font-semibold"> {reviewedCount} samples</span> were marked confirmed locally; no retraining queue was changed.
           </p>
           <div className="pt-2">
             <Button variant="secondary" size="sm" onClick={() => setCandidates(INITIAL_CANDIDATES)}>

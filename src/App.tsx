@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from "react";
-import { classifyImage } from "./api/client";
+import { classifyImage, checkHealth, restoreAdminSession, validateAdminSession } from "./api/client";
+import { loadAppSettings } from "./config/appSettings";
 import { AppLayout } from "./components/layout/AppLayout";
 import { LandingHero } from "./components/home/LandingHero";
 import { ImageUploadZone } from "./components/camera/ImageUploadZone";
@@ -9,7 +10,6 @@ import { GradCAMViewer } from "./components/explanation/GradCAMViewer";
 import { RecyclingGuidance } from "./components/prediction/RecyclingGuidance";
 import { HistoryViewDetailed } from "./components/history/HistoryViewDetailed";
 import { AdminOperationsView } from "./components/admin/AdminOperationsView";
-import { AnalyticsCharts } from "./components/charts/AnalyticsCharts";
 import { ModelRegistryModal } from "./components/admin/ModelRegistryModal";
 import { ResearchComparison } from "./components/admin/ResearchComparison";
 import { ActiveLearningView } from "./components/views/ActiveLearningView";
@@ -17,7 +17,15 @@ import { MonitoringView } from "./components/views/MonitoringView";
 import { SettingsView } from "./components/views/SettingsView";
 import { HelpView } from "./components/views/HelpView";
 import { NormalisedPredictionResult } from "./types/prediction";
-import { Sparkles, History as HistoryIcon, BarChart3, ShieldCheck, Cpu } from "lucide-react";
+import { Sparkles, History as HistoryIcon, BarChart3, Cpu } from "lucide-react";
+
+const ADMIN_TABS = new Set([
+  "analytics",
+  "admin-overview",
+  "monitoring",
+  "model-registry",
+  "active-learning",
+]);
 
 export default function App() {
   const [imagePreviewUrl, setImagePreviewUrl] = useState<string | null>(null);
@@ -27,29 +35,50 @@ export default function App() {
   const [error, setError] = useState<string | null>(null);
   const [refreshKey, setRefreshKey] = useState<number>(0);
   const [activeTab, setActiveTab] = useState<string>("overview");
-  const [isAdmin, setIsAdmin] = useState<boolean>(true);
+  const [isAdmin, setIsAdmin] = useState<boolean>(() => restoreAdminSession());
   const [isOperational, setIsOperational] = useState<boolean>(true);
   const [consent, setConsent] = useState<boolean>(false);
+  const [historySearch, setHistorySearch] = useState("");
+  const [maxFileSizeMb, setMaxFileSizeMb] = useState(() => loadAppSettings().maxFileSize);
+  const [enableGradCam, setEnableGradCam] = useState(() => loadAppSettings().enableGradCam);
 
-  // Check health on mount
   useEffect(() => {
-    const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || "http://localhost:8000";
-    fetch(`${API_BASE_URL}/health`)
-      .then((res) => {
-        setIsOperational(res.ok);
+    checkHealth()
+      .then((data) => {
+        setIsOperational(Boolean(data?.status === "healthy"));
       })
       .catch(() => {
         setIsOperational(false);
       });
   }, []);
 
-  async function handleImageSelected(file: File) {
+  useEffect(() => {
+    validateAdminSession().then(setIsAdmin);
+  }, []);
+
+  useEffect(() => {
+    function applySettings() {
+      const settings = loadAppSettings();
+      setMaxFileSizeMb(settings.maxFileSize);
+      setEnableGradCam(settings.enableGradCam);
+    }
+    window.addEventListener("ecovision-settings-changed", applySettings);
+    return () => window.removeEventListener("ecovision-settings-changed", applySettings);
+  }, []);
+
+  useEffect(() => {
+    if (!isAdmin && ADMIN_TABS.has(activeTab)) {
+      setActiveTab("overview");
+    }
+  }, [isAdmin, activeTab]);
+
+  async function handleImageSelected(file: File, source = "FILE_UPLOAD") {
     setImagePreviewUrl(URL.createObjectURL(file));
     setResult(null);
     setError(null);
     setIsLoading(true);
     try {
-      const response = await classifyImage(file, sourceDomain);
+      const response = await classifyImage(file, sourceDomain, source, consent, enableGradCam);
       setResult(response as NormalisedPredictionResult);
       setRefreshKey((k) => k + 1);
     } catch (e: any) {
@@ -59,25 +88,29 @@ export default function App() {
     }
   }
 
+  function handleSearch(query: string) {
+    setHistorySearch(query);
+    setActiveTab("history");
+  }
+
   return (
     <AppLayout
       currentTab={activeTab}
       onSelectTab={setActiveTab}
       isOperational={isOperational}
       isAdmin={isAdmin}
-      onAdminToggle={setIsAdmin}
+      onAdminChange={setIsAdmin}
+      onSearch={handleSearch}
     >
-      {/* ── 1. Overview / Home Landing Page ── */}
       {activeTab === "overview" && (
         <div className="space-y-8">
           <LandingHero
             onStartPredict={() => setActiveTab("predict")}
-            onExploreDashboard={() => setActiveTab("admin-overview")}
+            onExploreDashboard={() => setActiveTab(isAdmin ? "admin-overview" : "predict")}
           />
         </div>
       )}
 
-      {/* ── 2. Predict / Scan View ── */}
       {activeTab === "predict" && (
         <div className="space-y-6">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-2 border-b border-slate-800/80">
@@ -91,7 +124,7 @@ export default function App() {
               </p>
             </div>
             <span className="text-xs px-3 py-1 rounded-full bg-slate-900 border border-slate-800 text-slate-400 font-mono">
-              Model: production-v1
+              Model: Active Inference Configuration
             </span>
           </div>
 
@@ -103,16 +136,16 @@ export default function App() {
             imagePreviewUrl={imagePreviewUrl}
             consent={consent}
             onConsentChange={setConsent}
+            maxFileSizeMb={maxFileSizeMb}
             activePrediction={result ? {
               predicted_class: result.predicted_class,
               confidence: result.confidence,
-              inference_path: (result as any).inference_path ?? (result as any).cascade_triggered ? "verification" : "fast",
+              inference_path: (result as any).inference_path ?? ((result as any).cascade_triggered ? "verification" : "fast"),
               models_used: (result as any).models_used ?? [],
             } : null}
             apiError={error}
           />
 
-          {/* Loading Animation */}
           {isLoading && (
             <div className="p-6 rounded-xl border border-eco-500/30 bg-eco-500/5 space-y-3">
               <div className="flex items-center gap-3">
@@ -130,14 +163,12 @@ export default function App() {
             </div>
           )}
 
-          {/* Error Banner */}
           {error && (
             <div className="p-4 rounded-xl border border-red-500/40 bg-red-500/10 text-sm font-medium text-red-400 flex items-center gap-2">
               <span>⚠️</span> {error}
             </div>
           )}
 
-          {/* Full Prediction Results Suite */}
           {result && (
             <div className="space-y-6 animate-in fade-in duration-300">
               <PredictionCard result={result} />
@@ -147,13 +178,19 @@ export default function App() {
                   probabilities={result.all_class_probabilities}
                   predictedClass={result.predicted_class}
                 />
-                <GradCAMViewer
-                  originalImageB64={imagePreviewUrl}
-                  heatmapB64={result.heatmap_base64}
-                  predictedClass={result.predicted_class}
-                  explanationText={result.explanation_text}
-                  xaiStats={result.xai_stats}
-                />
+                {enableGradCam ? (
+                  <GradCAMViewer
+                    originalImageB64={imagePreviewUrl}
+                    heatmapB64={result.heatmap_base64}
+                    predictedClass={result.predicted_class}
+                    explanationText={result.explanation_text}
+                    xaiStats={result.xai_stats}
+                  />
+                ) : (
+                  <div className="p-4 rounded-xl border border-slate-800 bg-slate-900 text-sm text-slate-400">
+                    Grad-CAM is turned off in Settings.
+                  </div>
+                )}
               </div>
 
               <RecyclingGuidance
@@ -163,12 +200,10 @@ export default function App() {
             </div>
           )}
 
-          {/* Prediction History Table */}
           <HistoryViewDetailed refreshKey={refreshKey} />
         </div>
       )}
 
-      {/* ── 3. History View ── */}
       {activeTab === "history" && (
         <div className="space-y-6">
           <div className="pb-2 border-b border-slate-800/80">
@@ -180,11 +215,10 @@ export default function App() {
               Historical record of waste predictions persisted via PostgreSQL (wastelens).
             </p>
           </div>
-          <HistoryViewDetailed refreshKey={refreshKey} />
+          <HistoryViewDetailed refreshKey={refreshKey} initialSearchQuery={historySearch} />
         </div>
       )}
 
-      {/* ── 4. Analytics View ── */}
       {activeTab === "analytics" && (
         <div className="space-y-6">
           <div className="pb-2 border-b border-slate-800/80">
@@ -196,33 +230,17 @@ export default function App() {
               Aggregated insights across five-class predictions and source domain distribution.
             </p>
           </div>
-          <AdminOperationsView />
+          <AdminOperationsView readOnly />
         </div>
       )}
 
-      {/* ── 5. Model Insights View ── */}
       {activeTab === "models" && (
-        <div className="space-y-6">
-          <div className="pb-2 border-b border-slate-800/80">
-            <h1 className="text-2xl font-bold tracking-tight text-slate-100 flex items-center gap-2">
-              <Cpu className="h-6 w-6 text-eco-400" />
-              Model Architecture & Research Evaluation
-            </h1>
-            <p className="text-sm text-slate-400 mt-1">
-              Cascade pipeline production checkpoints and comparative benchmarks.
-            </p>
-          </div>
-          <ResearchComparison />
-        </div>
+        <ResearchComparison />
       )}
 
-      {/* ── 6. Admin Overview View ── */}
       {activeTab === "admin-overview" && <AdminOperationsView />}
-
-      {/* ── 7. Monitoring View ── */}
       {activeTab === "monitoring" && <MonitoringView />}
 
-      {/* ── 8. Model Registry View ── */}
       {activeTab === "model-registry" && (
         <div className="space-y-6">
           <div className="pb-2 border-b border-slate-800/80">
@@ -231,20 +249,15 @@ export default function App() {
               Model Registry Management
             </h1>
             <p className="text-sm text-slate-400 mt-1">
-              Manage production checkpoints, activate model versions, or execute rollbacks.
+              Demo table only — activate/rollback is not connected to the inference backend.
             </p>
           </div>
           <ModelRegistryModal />
         </div>
       )}
 
-      {/* ── 9. Active Learning View ── */}
       {activeTab === "active-learning" && <ActiveLearningView />}
-
-      {/* ── 10. Settings View ── */}
       {activeTab === "settings" && <SettingsView />}
-
-      {/* ── 11. Help & Docs View ── */}
       {activeTab === "help" && <HelpView />}
     </AppLayout>
   );

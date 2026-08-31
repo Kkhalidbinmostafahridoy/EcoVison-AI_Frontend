@@ -16,12 +16,13 @@ const CLASS_COLORS: Record<string, string> = {
 
 interface HistoryViewDetailedProps {
   refreshKey?: number;
+  initialSearchQuery?: string;
 }
 
-export function HistoryViewDetailed({ refreshKey }: HistoryViewDetailedProps) {
+export function HistoryViewDetailed({ refreshKey, initialSearchQuery = "" }: HistoryViewDetailedProps) {
   const [items, setItems] = useState<PredictionHistoryItem[]>([]);
   const [error, setError] = useState<string | null>(null);
-  const [searchQuery, setSearchQuery] = useState("");
+  const [searchQuery, setSearchQuery] = useState(initialSearchQuery);
   const [filterPath, setFilterPath] = useState<"all" | "fast" | "cascade" | "high" | "low">("all");
   const [selectedItem, setSelectedItem] = useState<PredictionHistoryItem | null>(null);
 
@@ -30,6 +31,10 @@ export function HistoryViewDetailed({ refreshKey }: HistoryViewDetailedProps) {
       .then((data: any) => setItems(data))
       .catch((e: any) => setError(e.message));
   }, [refreshKey]);
+
+  useEffect(() => {
+    setSearchQuery(initialSearchQuery);
+  }, [initialSearchQuery]);
 
   // Filter items
   const filteredItems = items.filter((item) => {
@@ -141,13 +146,14 @@ export function HistoryViewDetailed({ refreshKey }: HistoryViewDetailedProps) {
               <th className="p-3.5">Confidence</th>
               <th className="p-3.5">Inference Path</th>
               <th className="p-3.5">Domain</th>
+              <th className="p-3.5">Source</th>
               <th className="p-3.5 text-right">Details</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-800/60 text-slate-300">
             {filteredItems.length === 0 ? (
               <tr>
-                <td colSpan={6} className="p-8 text-center text-slate-500">
+                <td colSpan={7} className="p-8 text-center text-slate-500">
                   No prediction records match the selected filter.
                 </td>
               </tr>
@@ -181,24 +187,27 @@ export function HistoryViewDetailed({ refreshKey }: HistoryViewDetailedProps) {
                       </span>
                     </td>
                     <td className="p-3.5">
-                      <Badge variant={item.cascade_triggered ? "warning" : "success"}>
-                        {item.cascade_triggered ? "⚡ Cascade" : "✅ Fast"}
+                      <Badge variant={item.model_version === "unknown" ? "neutral" : item.prediction_path === "uncertain" ? "destructive" : item.cascade_triggered ? "warning" : "success"}>
+                        {item.model_version === "unknown" ? "◷ Legacy policy record" : item.prediction_path === "uncertain" ? "⚠ Uncertain" : item.prediction_path === "verification-disagreement" ? "⚠ Verification disagreement" : item.cascade_triggered ? "⚡ Verification" : "✅ Fast"}
                       </Badge>
                     </td>
                     <td className="p-3.5 font-mono text-[11px]">
-                      {(!item.source_domain || item.source_domain.toLowerCase() === "unknown" || item.source_domain.toLowerCase() === "bangladesh") ? (
+                      {item.source_domain?.toLowerCase() === "bangladesh" ? (
                         <span className="inline-flex items-center gap-1 text-emerald-400 bg-emerald-950/40 px-2 py-0.5 rounded border border-emerald-800/40 font-sans font-medium text-[11px]">
                           🇧🇩 Bangladesh
                         </span>
-                      ) : item.source_domain.toLowerCase() === "international" ? (
+                      ) : item.source_domain?.toLowerCase() === "international" ? (
                         <span className="inline-flex items-center gap-1 text-blue-400 bg-blue-950/40 px-2 py-0.5 rounded border border-blue-800/40 font-sans font-medium text-[11px]">
                           🌐 International
                         </span>
                       ) : (
-                        <span className="inline-flex items-center gap-1 text-purple-400 bg-purple-950/40 px-2 py-0.5 rounded border border-purple-800/40 font-sans font-medium text-[11px]">
-                          📱 {item.source_domain}
+                        <span className="inline-flex items-center gap-1 text-slate-400 bg-slate-950 px-2 py-0.5 rounded border border-slate-800 font-sans font-medium text-[11px]">
+                          Unknown
                         </span>
                       )}
+                    </td>
+                    <td className="p-3.5 font-mono text-[11px] text-slate-400">
+                      {item.source ?? "API"}
                     </td>
                     <td className="p-3.5 text-right">
                       <Button variant="ghost" size="sm">
@@ -252,6 +261,14 @@ export function HistoryViewDetailed({ refreshKey }: HistoryViewDetailedProps) {
               <div className="flex justify-between py-1 border-b border-slate-800">
                 <span className="text-slate-400">Cascade Execution</span>
                 <span>{selectedItem.cascade_triggered ? "Multi-Model Ensemble" : "Single Pass Fast Path"}</span>
+              </div>
+              <div className="flex justify-between py-1 border-b border-slate-800">
+                <span className="text-slate-400">Recorded Source</span>
+                <span className="font-mono text-slate-200">{selectedItem.source ?? "Not recorded"}</span>
+              </div>
+              <div className="flex justify-between py-1 border-b border-slate-800">
+                <span className="text-slate-400">Model Version</span>
+                <span className="font-mono text-slate-200">{selectedItem.model_version ?? "Not recorded"}</span>
               </div>
             </div>
 

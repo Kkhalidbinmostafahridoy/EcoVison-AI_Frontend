@@ -11,6 +11,14 @@ interface PredictionCardProps {
 export function PredictionCard({ result }: PredictionCardProps) {
   const confidencePct = Math.round((result.confidence ?? 0) * 100);
   const isCascade = result.cascade_triggered;
+  // "Uncertain" is an explicit backend confidence-gate decision. A completed
+  // verification may also have low final confidence, but it is not an
+  // unsupported-object result and must retain its actual prediction path.
+  const isUncertain = result.predicted_class === "Uncertain" || result.inference_path === "uncertain";
+  const hasLowFinalConfidence = !isUncertain && confidencePct < 65;
+  const isDisagreement = (result as any).inference_path === "verification-disagreement";
+  const formatMs = (value: unknown) =>
+    typeof value === "number" && Number.isFinite(value) ? `${value} ms` : "N/A";
 
   // Circular gauge calculations
   const radius = 40;
@@ -45,24 +53,46 @@ export function PredictionCard({ result }: PredictionCardProps) {
           <div className="space-y-1 text-center sm:text-left">
             <div className="flex items-center gap-2 justify-center sm:justify-start">
               <span className="text-xs font-semibold uppercase tracking-wider text-slate-400">
-                AI Target Category
+                {isUncertain ? "Low Confidence Detection" : "AI Target Category"}
               </span>
-              <Badge variant={isCascade ? "warning" : "success"}>
-                {isCascade ? (
-                  <>
-                    <ShieldAlert className="h-3 w-3" /> Verification Path
-                  </>
-                ) : (
-                  <>
-                    <Zap className="h-3 w-3" /> Fast Path
-                  </>
-                )}
-              </Badge>
+              {isUncertain ? (
+                <Badge variant="destructive">
+                  <ShieldAlert className="h-3 w-3" /> Low Confidence — Review Recommended
+                </Badge>
+              ) : hasLowFinalConfidence ? (
+                <Badge variant="warning">
+                  <ShieldAlert className="h-3 w-3" /> Low Final Confidence — Review Recommended
+                </Badge>
+              ) : isDisagreement ? (
+                <Badge variant="warning">
+                  <ShieldAlert className="h-3 w-3" /> Verification Disagreement
+                </Badge>
+              ) : isCascade ? (
+                <Badge variant="warning">
+                  <ShieldAlert className="h-3 w-3" /> Verification Path
+                </Badge>
+              ) : (
+                <Badge variant="success">
+                  <Zap className="h-3 w-3" /> Fast Path
+                </Badge>
+              )}
             </div>
 
-            <h2 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-white">
-              {result.predicted_class}
+            <h2 className={`text-2xl sm:text-3xl font-extrabold tracking-tight ${isUncertain ? "text-amber-400" : "text-white"}`}>
+              {isUncertain
+                ? "⚠️ Unsupported / Unknown Object"
+                : result.predicted_class}
             </h2>
+            {isUncertain && (
+              <p className="text-xs text-amber-300/70 mt-1">
+                The system is trained for five waste categories. Confidence too low to classify.
+              </p>
+            )}
+            {hasLowFinalConfidence && (
+              <p className="text-xs text-amber-300/70 mt-1">
+                Verification completed, but final ensemble confidence is low; manual review is recommended.
+              </p>
+            )}
 
             <div className="text-xs text-slate-400 flex flex-wrap items-center gap-2 justify-center sm:justify-start">
               <span title="Pure GPU/CPU model inference time">Inference Latency: <strong className="text-slate-200">{result.inference_time_ms} ms</strong></span>
@@ -73,8 +103,16 @@ export function PredictionCard({ result }: PredictionCardProps) {
                 </>
               )}
               <span>•</span>
-              <span>Model Version: <strong className="text-slate-200">production-v1</strong></span>
-              {result.dataset_provenance && (
+              <span>Source: <strong className="text-slate-200">{result.source ?? "Not recorded"}</strong></span>
+              <span>•</span>
+              <span>Model Version: <strong className="text-slate-200">{result.model_version || "Not recorded"}</strong></span>
+              {result.checkpoint_hash && (
+                <>
+                  <span>•</span>
+                  <span title="Stored SHA-256 checkpoint identity">Checkpoint: <strong className="text-slate-200">{result.checkpoint_hash.slice(0, 12)}…</strong></span>
+                </>
+              )}
+              {result.dataset_provenance?.is_dataset_image && (
                 <>
                   <span>•</span>
                   <span className="inline-flex items-center gap-1 text-purple-300 bg-purple-950/40 px-2 py-0.5 rounded border border-purple-800/40">
@@ -169,28 +207,32 @@ export function PredictionCard({ result }: PredictionCardProps) {
         <div className="mt-4 pt-4 border-t border-slate-800/80">
           <div className="text-xs font-semibold text-slate-300 flex items-center gap-1.5 mb-3">
             <Zap className="h-4 w-4 text-sky-400" />
-            End-to-End Latency Breakdown ({result.latency_breakdown.total_e2e_ms} ms)
+            End-to-End Latency Breakdown ({formatMs(result.latency_breakdown.total_e2e_ms)})
           </div>
-          <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 text-xs">
+          <div className="grid grid-cols-2 sm:grid-cols-6 gap-2 text-xs">
             <div className="bg-slate-950/80 p-2 rounded-lg border border-slate-800 text-center flex flex-col justify-center">
               <div className="text-slate-500 mb-1 text-[10px] uppercase tracking-wider font-semibold">Preprocess</div>
-              <div className="text-slate-300 font-mono">{result.latency_breakdown.preprocessing_ms}ms</div>
+              <div className="text-slate-300 font-mono">{formatMs(result.latency_breakdown.preprocessing_ms)}</div>
             </div>
             <div className="bg-eco-950/20 p-2 rounded-lg border border-eco-900/50 text-center flex flex-col justify-center shadow-[inset_0_0_10px_rgba(34,197,94,0.05)]">
               <div className="text-eco-500/70 mb-1 text-[10px] uppercase tracking-wider font-semibold">Inference</div>
-              <div className="text-eco-400 font-mono font-bold text-sm">{result.latency_breakdown.model_inference_ms}ms</div>
+              <div className="text-eco-400 font-mono font-bold text-sm">{formatMs(result.latency_breakdown.model_inference_ms)}</div>
             </div>
             <div className="bg-slate-950/80 p-2 rounded-lg border border-slate-800 text-center flex flex-col justify-center">
               <div className="text-slate-500 mb-1 text-[10px] uppercase tracking-wider font-semibold">Grad-CAM</div>
-              <div className="text-purple-400 font-mono">{result.latency_breakdown.xai_gradcam_ms}ms</div>
+              <div className="text-purple-400 font-mono">{formatMs(result.latency_breakdown.xai_gradcam_ms)}</div>
             </div>
             <div className="bg-slate-950/80 p-2 rounded-lg border border-slate-800 text-center flex flex-col justify-center">
-              <div className="text-slate-500 mb-1 text-[10px] uppercase tracking-wider font-semibold">Cloud CDN</div>
-              <div className="text-sky-400 font-mono">{result.latency_breakdown.cloud_upload_ms}ms</div>
+              <div className="text-slate-500 mb-1 text-[10px] uppercase tracking-wider font-semibold">Cloud upload</div>
+              <div className="text-sky-400 font-mono">{result.image_url ? formatMs(result.latency_breakdown.cloud_upload_ms) : "Not used"}</div>
             </div>
             <div className="bg-slate-950/80 p-2 rounded-lg border border-slate-800 text-center flex flex-col justify-center">
               <div className="text-slate-500 mb-1 text-[10px] uppercase tracking-wider font-semibold">DB Write</div>
-              <div className="text-amber-400 font-mono">{result.latency_breakdown.db_write_ms}ms</div>
+              <div className="text-amber-400 font-mono">{formatMs(result.latency_breakdown.db_write_ms)}</div>
+            </div>
+            <div className="bg-slate-950/80 p-2 rounded-lg border border-slate-800 text-center flex flex-col justify-center">
+              <div className="text-slate-500 mb-1 text-[10px] uppercase tracking-wider font-semibold">Other</div>
+              <div className="text-slate-300 font-mono">{formatMs(result.latency_breakdown.other_overhead_ms)}</div>
             </div>
           </div>
         </div>

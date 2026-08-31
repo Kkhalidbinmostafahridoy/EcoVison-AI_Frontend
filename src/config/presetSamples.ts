@@ -44,14 +44,36 @@ export const PRESET_SAMPLES: PresetSample[] = [
   },
 ];
 
-// Utility helper to convert SVG Data URI to a File object for testing inference
-export function dataURItoFile(dataURI: string, filename: string): File {
-  const byteString = atob(dataURI.split(',')[1]);
-  const mimeString = dataURI.split(',')[0].split(':')[1].split(';')[0];
-  const ab = new ArrayBuffer(byteString.length);
-  const ia = new Uint8Array(ab);
-  for (let i = 0; i < byteString.length; i++) {
-    ia[i] = byteString.charCodeAt(i);
-  }
-  return new File([ab], filename, { type: mimeString });
+// Utility helper to convert SVG Data URI to a JPEG File the /predict API accepts
+export function svgDataUriToJpegFile(dataURI: string, filename: string): Promise<File> {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => {
+      const canvas = document.createElement("canvas");
+      canvas.width = img.naturalWidth || 400;
+      canvas.height = img.naturalHeight || 300;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) {
+        reject(new Error("Could not create canvas for preset sample"));
+        return;
+      }
+      ctx.fillStyle = "#0f172a";
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.drawImage(img, 0, 0);
+      canvas.toBlob(
+        (blob) => {
+          if (!blob) {
+            reject(new Error("Failed to encode preset sample as JPEG"));
+            return;
+          }
+          const jpegName = filename.replace(/\.(svg|png)$/i, "") + ".jpg";
+          resolve(new File([blob], jpegName, { type: "image/jpeg" }));
+        },
+        "image/jpeg",
+        0.92
+      );
+    };
+    img.onerror = () => reject(new Error("Failed to load preset sample image"));
+    img.src = dataURI;
+  });
 }

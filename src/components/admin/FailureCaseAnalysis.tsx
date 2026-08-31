@@ -25,7 +25,7 @@ const FAILURE_CASES: FailureCaseItem[] = [
     confidence: 91.4,
     shiftCategory: "Label Ambiguity",
     description: "Yellow flat-lay containing plastic bottles, bubble wrap, and trays labelled as Glass in metadata.",
-    gradCamInsight: "Grad-CAM correctly focuses on plastic polymer reflections and bottle contours. Model prediction (Plastic) is visually correct; ground-truth label was erroneous.",
+    gradCamInsight: "Grad-CAM highlights reflections and bottle-like contours. This curated example is flagged for label-review discussion; it is not evidence that the model is universally correct.",
     imageIcon: "🟡",
     accentColor: "#ef4444",
   },
@@ -92,11 +92,11 @@ export function FailureCaseAnalysis() {
             Qualitative Failure Case Analysis & Out-of-Domain Generalization (XAI)
           </h2>
           <p className="text-xs text-slate-400 mt-1">
-            Empirical investigation of distribution shifts (stock photography vs real field waste, texture crops, grayscale images, and optical ambiguities).
+            Static write-up of previously observed distribution shifts. Cards use curated text, not live inference or live Grad-CAM on the original files.
           </p>
         </div>
         <Badge variant="warning" className="text-xs">
-          Thesis Section: Discussion & Limitations
+          Static thesis demo — not live Grad-CAM
         </Badge>
       </div>
 

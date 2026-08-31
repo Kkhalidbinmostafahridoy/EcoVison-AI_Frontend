@@ -1,33 +1,63 @@
 import React, { useState } from "react";
 import { Card, CardHeader, CardTitle, CardDescription } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
-import { Badge } from "@/components/ui/Badge";
 import {
   Settings, Save, CheckCircle2, Sliders, Link,
-  ShieldCheck, Bell, Palette, Code2, RotateCcw, Eye, EyeOff
+  Palette, Code2, RotateCcw
 } from "lucide-react";
+import { checkHealth } from "@/api/client";
+import { DEFAULT_APP_SETTINGS, loadAppSettings, saveAppSettings } from "@/config/appSettings";
 
 export function SettingsView() {
-  const [apiUrl, setApiUrl] = useState(import.meta.env.VITE_API_BASE_URL || "http://localhost:8000");
-  const [confidenceThreshold, setConfidenceThreshold] = useState(90);
-  const [maxFileSize, setMaxFileSize] = useState(10);
-  const [enableGradCam, setEnableGradCam] = useState(true);
-  const [enableNotifications, setEnableNotifications] = useState(false);
-  const [showApiKey, setShowApiKey] = useState(false);
-  const [apiKey] = useState("eco-vision-sk-••••••••••••••••••••••••");
+  const initial = loadAppSettings();
+  const [apiUrl, setApiUrl] = useState(initial.apiUrl);
+  const [confidenceThreshold, setConfidenceThreshold] = useState(initial.confidenceThreshold);
+  const [maxFileSize, setMaxFileSize] = useState(initial.maxFileSize);
+  const [enableGradCam, setEnableGradCam] = useState(initial.enableGradCam);
+  const [enableNotifications, setEnableNotifications] = useState(initial.enableNotifications);
   const [saved, setSaved] = useState(false);
   const [activeSection, setActiveSection] = useState<"api" | "inference" | "display">("api");
+  const [connectionStatus, setConnectionStatus] = useState<"unknown" | "ok" | "fail">("unknown");
+  const [isTesting, setIsTesting] = useState(false);
+
+  function persist(next = {
+    apiUrl,
+    confidenceThreshold,
+    maxFileSize,
+    enableGradCam,
+    enableNotifications,
+  }) {
+    saveAppSettings(next);
+  }
 
   function handleSave(e: React.FormEvent) {
     e.preventDefault();
+    persist();
     setSaved(true);
     setTimeout(() => setSaved(false), 2500);
   }
 
   function handleReset() {
-    setConfidenceThreshold(90);
-    setMaxFileSize(10);
-    setEnableGradCam(true);
+    const defaults = { ...DEFAULT_APP_SETTINGS };
+    setApiUrl(defaults.apiUrl);
+    setConfidenceThreshold(defaults.confidenceThreshold);
+    setMaxFileSize(defaults.maxFileSize);
+    setEnableGradCam(defaults.enableGradCam);
+    setEnableNotifications(defaults.enableNotifications);
+    persist(defaults);
+  }
+
+  async function handleTestConnection() {
+    setIsTesting(true);
+    persist({ apiUrl, confidenceThreshold, maxFileSize, enableGradCam, enableNotifications });
+    try {
+      await checkHealth();
+      setConnectionStatus("ok");
+    } catch {
+      setConnectionStatus("fail");
+    } finally {
+      setIsTesting(false);
+    }
   }
 
   const sections = [
@@ -96,25 +126,11 @@ export function SettingsView() {
                     onChange={(e) => setApiUrl(e.target.value)}
                     className="flex-1 bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-slate-100 font-mono text-xs focus:outline-none focus:border-eco-500 transition-colors"
                   />
-                  <Button type="button" variant="secondary" size="sm">Test</Button>
-                </div>
-                <p className="text-slate-500">Currently connected to: <span className="font-mono text-eco-400">{apiUrl}</span></p>
-              </div>
-
-              <div className="space-y-1.5 text-xs">
-                <label className="block text-slate-300 font-semibold">API Key (optional)</label>
-                <div className="flex items-center gap-2">
-                  <input
-                    type={showApiKey ? "text" : "password"}
-                    value={apiKey}
-                    readOnly
-                    className="flex-1 bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-slate-500 font-mono text-xs focus:outline-none"
-                  />
-                  <Button type="button" variant="ghost" size="sm" onClick={() => setShowApiKey((s) => !s)}>
-                    {showApiKey ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
+                  <Button type="button" variant="secondary" size="sm" onClick={handleTestConnection} isLoading={isTesting}>
+                    Test
                   </Button>
                 </div>
-                <p className="text-slate-500">Used for secure admin endpoints only.</p>
+                <p className="text-slate-500">Currently connected to: <span className="font-mono text-eco-400">{apiUrl}</span></p>
               </div>
             </Card>
 
@@ -122,11 +138,19 @@ export function SettingsView() {
               <div className="flex items-center justify-between">
                 <div>
                   <div className="text-xs font-semibold text-slate-200">Connection Status</div>
-                  <div className="text-[11px] text-slate-500 mt-0.5">Last checked just now</div>
+                  <div className="text-[11px] text-slate-500 mt-0.5">
+                    {connectionStatus === "unknown" ? "Not tested yet" : "Last checked just now"}
+                  </div>
                 </div>
-                <div className="flex items-center gap-2 text-xs font-semibold text-eco-400">
-                  <span className="h-2 w-2 rounded-full bg-eco-400 animate-ping" />
-                  Backend Reachable
+                <div className={`flex items-center gap-2 text-xs font-semibold ${
+                  connectionStatus === "fail" ? "text-red-400" : "text-eco-400"
+                }`}>
+                  <span className={`h-2 w-2 rounded-full ${connectionStatus === "fail" ? "bg-red-400" : "bg-eco-400"}`} />
+                  {connectionStatus === "ok"
+                    ? "Backend Reachable"
+                    : connectionStatus === "fail"
+                      ? "Unreachable"
+                      : "Unknown"}
                 </div>
               </div>
             </Card>
@@ -171,6 +195,7 @@ export function SettingsView() {
                 <div className="p-3 bg-slate-950/80 rounded-lg border border-slate-800 text-slate-400 leading-relaxed">
                   Predictions ≥ <strong className="text-slate-200">{confidenceThreshold}%</strong> use the Fast Path (MobileNetV3-Large only).
                   Below <strong className="text-slate-200">{confidenceThreshold}%</strong>, the Verification Ensemble is invoked.
+                  This preference is stored in the browser. The live gate is still the backend <span className="font-mono">CONFIDENCE_THRESHOLD</span>.
                 </div>
               </div>
             </Card>

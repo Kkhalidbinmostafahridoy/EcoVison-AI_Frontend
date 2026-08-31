@@ -2,17 +2,18 @@ import React, { useRef, useState } from "react";
 import { Card } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
 import { CameraScanner, ActivePrediction } from "./CameraScanner";
-import { PRESET_SAMPLES, dataURItoFile } from "@/config/presetSamples";
+import { PRESET_SAMPLES, svgDataUriToJpegFile } from "@/config/presetSamples";
 import { Upload, FileImage, ShieldCheck, AlertCircle, Sparkles } from "lucide-react";
 
 interface ImageUploadZoneProps {
-  onImageSelected: (file: File) => void;
+  onImageSelected: (file: File, source: "WEBCAM" | "FILE_UPLOAD" | "TEST_SAMPLE") => void;
   sourceDomain: string;
   onSourceDomainChange: (domain: string) => void;
   isLoading?: boolean;
   imagePreviewUrl?: string | null;
   consent: boolean;
   onConsentChange: (consent: boolean) => void;
+  maxFileSizeMb?: number;
   activePrediction?: ActivePrediction | null;
   apiError?: string | null;
 }
@@ -25,6 +26,7 @@ export function ImageUploadZone({
   imagePreviewUrl,
   consent,
   onConsentChange,
+  maxFileSizeMb = 10,
   activePrediction,
   apiError,
 }: ImageUploadZoneProps) {
@@ -34,9 +36,9 @@ export function ImageUploadZone({
   const [selectedFileInfo, setSelectedFileInfo] = useState<{ name: string; size: string } | null>(null);
 
   const ALLOWED_TYPES = ["image/jpeg", "image/jpg", "image/png", "image/webp"];
-  const MAX_SIZE_MB = 10;
+  const MAX_SIZE_MB = maxFileSizeMb;
 
-  function validateAndSelect(file: File) {
+  function validateAndSelect(file: File, source: "WEBCAM" | "FILE_UPLOAD" = "FILE_UPLOAD") {
     setValidationError(null);
 
     if (!ALLOWED_TYPES.includes(file.type)) {
@@ -51,25 +53,29 @@ export function ImageUploadZone({
 
     const sizeStr = (file.size / (1024 * 1024)).toFixed(2) + " MB";
     setSelectedFileInfo({ name: file.name, size: sizeStr });
-    onImageSelected(file);
+    onImageSelected(file, source);
   }
 
   function handleFileChange(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
-    if (file) validateAndSelect(file);
+    if (file) validateAndSelect(file, "FILE_UPLOAD");
   }
 
   function handleDrop(e: React.DragEvent) {
     e.preventDefault();
     setIsDragOver(false);
     const file = e.dataTransfer.files?.[0];
-    if (file) validateAndSelect(file);
+    if (file) validateAndSelect(file, "FILE_UPLOAD");
   }
 
-  function handleSelectPreset(preset: typeof PRESET_SAMPLES[0]) {
-    const file = dataURItoFile(preset.svgDataUri, `${preset.id}.svg`);
-    setSelectedFileInfo({ name: preset.name, size: "Preset Sample" });
-    onImageSelected(file);
+  async function handleSelectPreset(preset: typeof PRESET_SAMPLES[0]) {
+    try {
+      const file = await svgDataUriToJpegFile(preset.svgDataUri, `${preset.id}.jpg`);
+      setSelectedFileInfo({ name: preset.name, size: "Preset Sample" });
+      onImageSelected(file, "TEST_SAMPLE");
+    } catch {
+      setValidationError("Could not prepare the preset sample. Please upload a JPEG, PNG, or WEBP image.");
+    }
   }
 
   return (
@@ -105,6 +111,9 @@ export function ImageUploadZone({
         <div className="text-[11px] font-semibold text-slate-400 flex items-center gap-1">
           <Sparkles className="h-3 w-3 text-eco-400" /> 1-Click Test Samples:
         </div>
+        <p className="text-[10px] text-amber-400/90">
+          Synthetic SVG drawings — not real waste photos. Wrong labels at high confidence are expected here; use a camera or file upload for a realistic check.
+        </p>
         <div className="flex items-center gap-2 overflow-x-auto pb-1 scrollbar-none">
           {PRESET_SAMPLES.map((preset) => (
             <button
@@ -168,7 +177,7 @@ export function ImageUploadZone({
                 Drop your image here, or <span className="text-eco-400 underline">browse</span>
               </div>
               <div className="text-xs text-slate-500 mt-1">
-                Supports JPG, JPEG, PNG, WEBP (Max 10 MB)
+                Supports JPG, JPEG, PNG, WEBP (Max {MAX_SIZE_MB} MB)
               </div>
             </div>
           </>
@@ -195,7 +204,7 @@ export function ImageUploadZone({
             <Upload className="h-4 w-4" /> Browse Image
           </Button>
 
-          <CameraScanner onCapture={validateAndSelect} isLoading={isLoading} activePrediction={activePrediction} apiError={apiError} />
+          <CameraScanner onCapture={(file) => validateAndSelect(file, "WEBCAM")} isLoading={isLoading} activePrediction={activePrediction} apiError={apiError} />
         </div>
 
         {/* Explicit Consent Opt-In Checkbox */}
@@ -207,7 +216,7 @@ export function ImageUploadZone({
             className="rounded border-slate-800 bg-slate-950 text-eco-500 focus:ring-eco-500 h-3.5 w-3.5"
           />
           <ShieldCheck className="h-3.5 w-3.5 text-slate-400" />
-          <span>Opt-in: Store sample for active learning research</span>
+          <span>Opt-in: Store image to Cloudinary when credentials are configured. The Active Learning review queue is a separate UI demo and does not list these samples yet.</span>
         </label>
       </div>
     </Card>
